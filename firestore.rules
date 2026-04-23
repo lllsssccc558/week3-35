@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: reviews
+    // Document ID: auto-generated
+    // Fields:
+    //   - shopName: string (required, 1-100 chars)
+    //   - content: string (required, 1-1000 chars)
+    //   - region: string (required, enum: ["澳門半島", "氹仔", "路環", "路氹城"])
+    //   - imageUrl: string (optional, URL)
+    //   - likes: number (required, >= 0)
+    //   - createdAt: number (required, timestamp)
+    //   - authorId: string (required, UID)
+    //   - status: string (required, enum: ["active", "done"])
+    //
+    // ===============================================================
+
+    // Helper Functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['shopName', 'content', 'region', 'likes', 'createdAt', 'authorId', 'status']) &&
+             data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 100 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
+             data.region in ["澳門半島", "氹仔", "路環", "路氹城"] &&
+             data.likes is number && data.likes >= 0 &&
+             data.createdAt is number &&
+             data.authorId is string && data.authorId == request.auth.uid &&
+             data.status in ["active", "done"];
+    }
+
+    match /reviews/{reviewId} {
+      // Anyone can read reviews
+      allow read: if true;
+
+      // Authenticated users can create reviews (anonymous auth counts)
+      allow create: if isAuthenticated() && isValidReview(request.resource.data);
+
+      // Users can only update the 'likes' or 'status' field of any review, 
+      // or their own review fully (though the prompt doesn't ask for editing).
+      // Let's allow anyone to increment likes by 1 or toggle status.
+      allow update: if isAuthenticated() && (
+        // Case 1: Incrementing likes
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes']) &&
+         request.resource.data.likes == resource.data.likes + 1) ||
+        // Case 2: Toggling status
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+         request.resource.data.status in ["active", "done"]) ||
+        // Case 3: Owner updating their own review
+        (isOwner(resource.data.authorId) && isValidReview(request.resource.data))
+      );
+
+      // No deletion for now
+      allow delete: if false;
+    }
+  }
+}

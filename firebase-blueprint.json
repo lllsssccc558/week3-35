@@ -1,0 +1,53 @@
+{
+  "entities": {
+    "FoodReview": {
+      "title": "FoodReview",
+      "description": "A food review submitted by a user.",
+      "type": "object",
+      "properties": {
+        "shopName": {
+          "type": "string",
+          "description": "The name of the food shop."
+        },
+        "content": {
+          "type": "string",
+          "description": "The text content of the review."
+        },
+        "region": {
+          "type": "string",
+          "enum": ["澳門半島", "氹仔", "路環", "路氹城"],
+          "description": "The region in Macau where the shop is located."
+        },
+        "imageUrl": {
+          "type": "string",
+          "format": "uri",
+          "description": "The URL of the uploaded photo."
+        },
+        "likes": {
+          "type": "number",
+          "description": "The number of likes/agreements."
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Timestamp when the review was created."
+        },
+        "authorId": {
+          "type": "string",
+          "description": "The UID of the anonymous author."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "done"],
+          "description": "The status of the review."
+        }
+      },
+      "required": ["shopName", "content", "region", "likes", "createdAt", "authorId", "status"]
+    }
+  },
+  "firestore": {
+    "/reviews/{reviewId}": {
+      "schema": "FoodReview",
+      "description": "Collection of all food reviews."
+    }
+  }
+}

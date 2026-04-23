@@ -1,0 +1,5 @@
+{
+  "name": "澳門美食評分 (Macau Food Rating)",
+  "description": "一個分享澳門美食的匿名評分系統，支持區域分類、照片上傳及瀑布流顯示。",
+  "requestFramePermissions": []
+}
