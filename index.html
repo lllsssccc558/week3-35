@@ -190,7 +190,7 @@
 
         // --- 同步到 Google Sheet 的 helper (不影響既有功能) ---
         async function syncToSheet(payload) {
-            if (APPS_SCRIPT_URL === "PASTE_YOUR_APPS_SCRIPT_URL_HERE") return;
+            if (APPS_SCRIPT_URL === "https://script.google.com/macros/s/AKfycbyQ-r27u683UTizPzK8fgKLCHQmWN0B8DwzGbBFrIdz4E0JDBbJrS9Vlo9Jb62ZEiQY/exec") return;
             try {
                 await fetch(APPS_SCRIPT_URL, {
                     method: 'POST',
