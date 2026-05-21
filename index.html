@@ -88,10 +88,16 @@
                     </h1>
                 </div>
                 
-                <button onclick="toggleModal(true)" class="cartoon-button bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 flex items-center gap-2">
-                    <i data-lucide="plus" class="w-5 h-5"></i>
-                    <span class="hidden sm:inline">分享美食</span>
-                </button>
+                <div class="flex items-center gap-2">
+                    <button onclick="handleAISummary()" id="aiBtn" class="flex items-center gap-2 bg-zinc-800 text-zinc-100 px-4 py-2 rounded-full font-medium hover:bg-zinc-700 transition-colors active:scale-95 border border-zinc-700 disabled:opacity-50">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        <span id="aiBtnText">AI 摘要</span>
+                    </button>
+                    <button onclick="toggleModal(true)" class="cartoon-button bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 flex items-center gap-2">
+                        <i data-lucide="plus" class="w-5 h-5"></i>
+                        <span class="hidden sm:inline">分享美食</span>
+                    </button>
+                </div>
             </div>
 
             <!-- Filters Section -->
@@ -186,7 +192,43 @@
 
         let currentRegion = '全部';
         let currentStatusFilter = '全部';
-        let records = [];
+        let records = [];   // 全局緩存
+
+        // ========== 合約必須：normalizeRecord ==========
+        function normalizeRecord(record) {
+            return {
+                id: record.id || record.ID || "",
+                createdAt: record.createdAt || record.CreatedAt || "",
+                content: record.content || record.Content || "",
+                category: record.category || record.Category || "其他",
+                likes: Number(record.likes !== undefined ? record.likes : (record.Likes || 0)),
+                status: record.status || record.Status || "active"
+            };
+        }
+
+        // ========== 從 Sheet 用 GET 讀取 ==========
+        async function fetchRecordsFromSheet() {
+            if (APPS_SCRIPT_URL.includes("PASTE")) return null;
+            try {
+                const res = await fetch(APPS_SCRIPT_URL);
+                const data = await res.json();
+                return Array.isArray(data.records) ? data.records.map(normalizeRecord) : null;
+            } catch (e) {
+                console.warn("從 Sheet 讀取失敗", e);
+                return null;
+            }
+        }
+
+        // ========== 主要資料載入（遠端優先，localStorage 做 fallback）==========
+        async function loadData() {
+            const remote = await fetchRecordsFromSheet();
+            if (remote) {
+                localStorage.setItem("records", JSON.stringify(remote));
+                return remote;
+            }
+            const data = localStorage.getItem("records");
+            return data ? JSON.parse(data) : [];
+        }
 
         // --- 同步到 Google Sheet 的 helper (不影響既有功能) ---
         async function syncToSheet(payload) {
@@ -204,23 +246,22 @@
 
         // --- Core Functions ---
 
-        function saveData(newRecord) {
-            const data = loadData();
-            data.unshift(newRecord);
-            localStorage.setItem('records', JSON.stringify(data));
-            records = data;
-            // 背景同步至 Google Sheet（新增）
+        async function saveData(newRecord) {
+            const currentRecords = await loadData();
+            currentRecords.unshift(newRecord);
+            localStorage.setItem("records", JSON.stringify(currentRecords));
             syncToSheet({ action: "create", record: newRecord });
+            await renderList(currentRecords);
         }
 
-        function loadData() {
-            const data = localStorage.getItem('records');
-            return data ? JSON.parse(data) : [];
-        }
+        // 渲染列表，可傳入 recordsOverride 避免重新 GET
+        async function renderList(recordsOverride) {
+            const currentRecords = recordsOverride || await loadData();
+            // 更新全域 records，保持其他函式同步
+            records = currentRecords;
 
-        function renderList() {
             const listContainer = document.getElementById('reviewList');
-            const filtered = records.filter(r => {
+            const filtered = currentRecords.filter(r => {
                 const regionMatch = currentRegion === '全部' || r.region === currentRegion;
                 const statusMatch = currentStatusFilter === '全部' || r.status === currentStatusFilter;
                 return regionMatch && statusMatch;
@@ -339,16 +380,16 @@
             `).join('');
         }
 
-        function setRegion(region) {
+        async function setRegion(region) {
             currentRegion = region;
             renderFilters();
-            renderList();
+            await renderList();
         }
 
-        function setStatusFilter(filter) {
+        async function setStatusFilter(filter) {
             currentStatusFilter = filter;
             renderFilters();
-            renderList();
+            await renderList();
         }
 
         function toggleModal(show) {
@@ -358,14 +399,13 @@
             else modal.classList.remove('flex');
         }
 
-        function handleLike(id) {
-            const index = records.findIndex(r => r.id === id);
+        async function handleLike(id) {
+            const currentRecords = await loadData();
+            const index = currentRecords.findIndex(r => r.id === id);
             if (index !== -1) {
-                records[index].likes++;
-                localStorage.setItem('records', JSON.stringify(records));
-                
-                // 背景同步 likes 變更
-                syncToSheet({ action: "update", id: id, changes: { likes: records[index].likes } });
+                currentRecords[index].likes = (currentRecords[index].likes || 0) + 1;
+                localStorage.setItem("records", JSON.stringify(currentRecords));
+                syncToSheet({ action: "update", id: id, changes: { likes: currentRecords[index].likes } });
                 
                 confetti({
                     particleCount: 100,
@@ -374,18 +414,17 @@
                     colors: ['#3B82F6', '#93C5FD', '#2563EB']
                 });
                 
-                renderList();
+                await renderList(currentRecords);
             }
         }
 
-        function toggleStatus(id) {
-            const index = records.findIndex(r => r.id === id);
+        async function toggleStatus(id) {
+            const currentRecords = await loadData();
+            const index = currentRecords.findIndex(r => r.id === id);
             if (index !== -1) {
-                const newStatus = records[index].status === 'active' ? 'done' : 'active';
-                records[index].status = newStatus;
-                localStorage.setItem('records', JSON.stringify(records));
-                
-                // 背景同步 status 變更
+                const newStatus = currentRecords[index].status === 'active' ? 'done' : 'active';
+                currentRecords[index].status = newStatus;
+                localStorage.setItem("records", JSON.stringify(currentRecords));
                 syncToSheet({ action: "update", id: id, changes: { status: newStatus } });
                 
                 if (newStatus === 'done') {
@@ -397,19 +436,53 @@
                     });
                 }
                 
-                renderList();
+                await renderList(currentRecords);
             }
         }
 
-        function deleteRecord(id) {
+        async function deleteRecord(id) {
             if (confirm('確定要刪除這條分享嗎？')) {
-                records = records.filter(r => r.id !== id);
-                localStorage.setItem('records', JSON.stringify(records));
-                
-                // 背景同步刪除操作
+                let currentRecords = await loadData();
+                currentRecords = currentRecords.filter(r => r.id !== id);
+                localStorage.setItem("records", JSON.stringify(currentRecords));
                 syncToSheet({ action: "delete", id: id });
-                
-                renderList();
+                await renderList(currentRecords);
+            }
+        }
+
+        // --- AI 摘要功能 ---
+        async function askAI(userPrompt) {
+            const res = await fetch(APPS_SCRIPT_URL, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain" },
+                body: JSON.stringify({ action: "askAI", prompt: userPrompt })
+            });
+            const data = await res.json();
+            return data.result || data.error || "AI 冇回應";
+        }
+
+        async function handleAISummary() {
+            const btn = document.getElementById('aiBtn');
+            const text = document.getElementById('aiBtnText');
+            btn.disabled = true;
+            text.textContent = '思考中...';
+            try {
+                const currentRecords = await loadData();
+                if (currentRecords.length === 0) {
+                    alert('未有美食評分提供');
+                    return;
+                }
+                const summaryInput = currentRecords.slice(0, 30).map(r =>
+                    `[${r.category}] ${r.content}`
+                ).join('\n');
+                const prompt = '以下是澳門美食評分。請用繁體中文，用 3-5 句概括美食的特色、品嘗美食心情 patterns:\n\n' + summaryInput;
+                const result = await askAI(prompt);
+                alert(result);
+            } catch (e) {
+                alert('AI 出錯：' + e.message);
+            } finally {
+                btn.disabled = false;
+                text.textContent = 'AI 摘要';
             }
         }
 
@@ -443,7 +516,7 @@
                 status: 'active'
             };
 
-            saveData(newRecord);
+            await saveData(newRecord);
             
             confetti({
                 particleCount: 150,
@@ -454,14 +527,11 @@
 
             e.target.reset();
             toggleModal(false);
-            renderList();
         });
 
         // Initialize App
-        window.onload = () => {
-            records = loadData();
-            renderFilters();
-            renderList();
+        window.onload = async () => {
+            await renderList();
             lucide.createIcons();
         };
     </script>
